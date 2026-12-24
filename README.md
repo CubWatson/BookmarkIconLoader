@@ -35,6 +35,10 @@ npm run check   # lint, test and build into dist/
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code works and how to make a change, with or without an AI agent, and [docs/SIGNING.md](docs/SIGNING.md) for Mozilla signing.
 
+## Acknowledgments
+
+Thanks to the [Ladybird](https://ladybird.org) team, whose open source code made it possible to work out how bookmark icons are saved, and to Mozilla for [web-ext](https://github.com/mozilla/web-ext) and add-on signing. This project isn't affiliated with either. Built with help from Claude.
+
 ## License
 
 [MIT](LICENSE)
