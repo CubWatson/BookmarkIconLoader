@@ -33,7 +33,7 @@ npm ci
 npm run check   # lint, test and build into dist/
 ```
 
-See [docs/SIGNING.md](docs/SIGNING.md) for Mozilla signing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code works and how to make a change, with or without an AI agent, and [docs/SIGNING.md](docs/SIGNING.md) for Mozilla signing.
 
 ## License
 
