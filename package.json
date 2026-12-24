@@ -1,0 +1,17 @@
+{
+  "name": "bookmark-icon-loader",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "web-ext lint --source-dir extension",
+    "test": "node --test",
+    "build": "web-ext build --source-dir extension --artifacts-dir dist --overwrite-dest --filename bookmark-icon-loader-{version}.zip",
+    "check": "npm run lint && npm test && npm run build"
+  },
+  "devDependencies": {
+    "web-ext": "10.10.0"
+  }
+}

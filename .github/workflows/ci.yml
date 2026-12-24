@@ -1,0 +1,114 @@
+# Checks every push and pull request. When main passes and the version in the manifest has no
+# release yet, publishes one. With the Mozilla secrets set, the release includes a signed .xpi.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A release that is being signed must not be cut off halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bookmark-icon-loader
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+
+      - name: Decide what to publish
+        id: plan
+        env:
+          HAS_KEYS: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version extension/manifest.json)"
+          tag="v$version"
+          create=true
+          sign="$HAS_KEYS"
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | \"found\", .assets[].name")"
+          if [[ -n "$assets" ]]; then
+            create=false
+            if grep -q '\.xpi$' <<<"$assets"; then
+              sign=false
+            elif ! git diff --quiet "$tag" HEAD -- extension; then
+              # A signed file must hold the same code as the release that it is added to.
+              sign=false
+              echo "::notice::extension/ changed since $tag. Raise the version in extension/manifest.json to release it."
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "create=$create"
+            echo "sign=$sign"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tag: create=$create sign=$sign" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        if: steps.plan.outputs.create == 'true'
+        run: npm run build
+
+      - name: Sign with Mozilla
+        if: steps.plan.outputs.sign == 'true'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          npx web-ext sign --source-dir extension --artifacts-dir signed --channel unlisted --approval-timeout 1200000
+          mkdir -p dist
+          mv signed/*.xpi "dist/bookmark-icon-loader-$VERSION.xpi"
+
+      - name: Create the release
+        if: steps.plan.outputs.create == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Bookmark Icon Loader $TAG" --generate-notes
+
+      - name: Add the signed file to the existing release
+        if: steps.plan.outputs.create == 'false' && steps.plan.outputs.sign == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh release upload "$TAG" dist/*.xpi
